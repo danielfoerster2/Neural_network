@@ -4,13 +4,17 @@ import os
 import pickle
 import sys
 
-import numpy                    as np
+import matplotlib               as mpl
 import matplotlib.pyplot        as plt
+import numpy                    as np
 
+from matplotlib.lines           import Line2D
 from matplotlib.patches         import Patch
+from matplotlib.ticker          import MultipleLocator, AutoMinorLocator, MaxNLocator
 from scipy.sparse               import coo_matrix
 from scipy.sparse.csgraph       import connected_components, breadth_first_order
 from scipy.spatial              import cKDTree
+from scipy.stats                import binned_statistic, binned_statistic_2d
 from sklearn.model_selection    import train_test_split
 
 
@@ -25,6 +29,74 @@ TEST_SIZE = 0.1
 PARAMETERS = ["n_atoms", "composition", "coreshell_index"]
 DIR_NAME = "resnet50_muon"
 
+
+#############
+### STYLE ###
+#############
+
+FIG_RECT = (6.0, 4.6)
+FIG_WIDE = (10.5, 4.4)
+FIG_SQUARE = (4.6, 4.6)
+BLUE = "#4C72B0"
+ORANGE = "#DD8452"
+RED = "#C44E52"
+DARK_BLUE = "#2E5A87"
+
+mpl.rcParams.update({
+    # Fonts
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Arial", "Liberation Sans", "Helvetica", "Nimbus Sans", "DejaVu Sans"],
+    "mathtext.fontset": "custom",
+    "mathtext.rm": "sans",
+    "mathtext.it": "sans:italic",
+    "mathtext.bf": "sans:bold",
+    "mathtext.cal": "sans",
+    #"axes.labelsize": 12,
+    "axes.labelsize": 15,
+    #"xtick.labelsize": 10,
+    #"ytick.labelsize": 10,
+    "xtick.labelsize": 12,
+    "ytick.labelsize": 12,
+    "legend.fontsize": 10,
+    # Frame and ticks
+    "axes.linewidth": 0.7,
+    "axes.edgecolor": "0.2",
+    "axes.labelpad": 4,
+    "xtick.direction": "out",
+    "ytick.direction": "out",
+    "xtick.major.size": 4,
+    "ytick.major.size": 4,
+    "xtick.major.width": 0.7,
+    "ytick.major.width": 0.7,
+    "xtick.minor.size": 2,
+    "ytick.minor.size": 2,
+    "xtick.minor.width": 0.5,
+    "ytick.minor.width": 0.5,
+    # Legend
+    "legend.frameon": True,
+    "legend.framealpha": 0.9,
+    "legend.edgecolor": "0.8",
+    "legend.fancybox": False,
+    # Lines
+    "lines.linewidth": 1.5,
+    # Output
+    "figure.constrained_layout.use": True,
+    "savefig.dpi": 600,
+    "savefig.bbox": "tight",
+    "savefig.pad_inches": 0.05,
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42
+})
+
+def add_minor_ticks(ax, x=True, y=True):
+    if x:
+        ax.xaxis.set_minor_locator(AutoMinorLocator(2))
+    if y:
+        ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+
+def dot_handle(color, label):
+    """ Opaque legend marker (the scatter itself is semi-transparent) """
+    return Line2D([], [], marker='o', ls="none", ms=5, mfc=color, mec="none", label=label)
 
 
 #################
@@ -54,107 +126,312 @@ def largest_cluster(pos, box, cutoff=1.5 * 2.889):
 ############
 
 def cs_vs_angle(alpha, y_true, err):
-    plt.scatter(alpha, y_true[:, 2], c=err[:, 2], cmap='viridis', s=4, edgecolor='none')
-    plt.xlabel('Angle between COM axis and z-axis (degrees)', fontsize=13)
-    plt.ylabel('True coreshell index', fontsize=13)
-    plt.tight_layout()
-    plt.colorbar(label='Error on coreshell index prediction')
-    plt.savefig("cs_vs_angle.png", dpi=300, bbox_inches='tight')
+    order = np.argsort(err[:, 2])
+    fig, ax = plt.subplots(figsize=FIG_RECT)
+    sc = ax.scatter(alpha[order], y_true[order, 2], c=err[order, 2], cmap='viridis', s=4, edgecolor='none', rasterized=True)
+    cbar = fig.colorbar(sc, ax=ax, pad=0.02, fraction=0.05)
+    cbar.set_label('Error on coreshell index prediction', labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax.set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax.set_ylabel('True core-shell index')
+    ax.set_xlim(0, 90)
+    ax.xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax, x=False)
+    plt.savefig("cs_vs_angle.png")
     plt.close()
 
 
 def error_vs_angle_hist2d(alpha, err):
-    cmap = 'viridis'
-    fig, ax = plt.subplots(1, 2, figsize=(12, 6))
-    h0 = ax[0].hist2d(alpha, err[:, 2], bins=90, cmap=cmap)
-    ax[0].set_axisbelow(True)
-    ax[0].grid(alpha=0.25, ls='-', lw=0.5)
-    ax[0].set_xlabel('Angle between COM axis and z-axis (degrees)', fontsize=13)
-    ax[0].set_ylabel(r'Error on coreshell index prediction $\left| \hat{y} - y \right|$', fontsize=13)
-    fig.colorbar(h0[3], ax=ax[0], label="Number of images")    
-    mask = np.where(err[:, 2] < 0.2)
-    h1 = ax[1].hist2d(alpha[mask], err[:, 2][mask], bins=45, cmap=cmap)
-    ax[1].set_axisbelow(True)
-    ax[1].grid(alpha=0.25, ls='-', lw=0.5)
-    ax[1].set_xlabel('Angle between COM axis and z-axis (degrees)\n(Zoom error < 0.2)', fontsize=13)
-    ax[1].set_ylabel(r'Error on coreshell index prediction $\left| \hat{y} - y \right|$', fontsize=13)
-    fig.colorbar(h1[3], ax=ax[1], label="Number of images")
-    plt.tight_layout()
-    plt.savefig("error_vs_angle_hist2d.png", dpi=300, bbox_inches='tight')
-    plt.close()
-
-
-def error_vs_angle_hist2d_normalized(alpha, err):
-    cmap = 'viridis'
-    fig, ax = plt.subplots(1, 2, figsize=(12, 6))
-    H0, xedges0, yedges0 = np.histogram2d(alpha, err[:, 2], bins=90)
-    col_max0 = H0.max(axis=0 if False else 1, keepdims=True)
-    H_norm0 = np.where(col_max0 > 0, H0 / col_max0, np.nan)
-    #H_norm0[H0 == 0] = np.nan
-    mesh0 = ax[0].pcolormesh(xedges0, yedges0, H_norm0.T, cmap=cmap, vmin=0, vmax=1)
-    ax[0].set_axisbelow(True)
-    ax[0].grid(alpha=0.25, ls='-', lw=0.5)
-    ax[0].set_xlabel('Angle between COM axis and z-axis (degrees)', fontsize=13)
-    ax[0].set_ylabel(r'Error on coreshell index prediction $\left| \hat{y} - y \right|$', fontsize=13)
-    fig.colorbar(mesh0, ax=ax[0], label="Normalized density per column")
-    mask = np.where(err[:, 2] < 0.2)
-    H1, xedges1, yedges1 = np.histogram2d(alpha[mask], err[:, 2][mask], bins=45)
-    col_max1 = H1.max(axis=0 if False else 1, keepdims=True)
-    H_norm1 = np.where(col_max1 > 0, H1 / col_max1, np.nan)
-    #H_norm1[H1 == 0] = np.nan
-    mesh1 = ax[1].pcolormesh(xedges1, yedges1, H_norm1.T, cmap=cmap, vmin=0, vmax=1)
-    ax[1].set_axisbelow(True)
-    ax[1].grid(alpha=0.25, ls='-', lw=0.5)
-    ax[1].set_xlabel('Angle between COM axis and z-axis (degrees)\n(Zoom error < 0.2)', fontsize=13)
-    ax[1].set_ylabel(r'Error on coreshell index prediction $\left| \hat{y} - y \right|$', fontsize=13)
-    fig.colorbar(mesh1, ax=ax[1], label="Normalized density per column")
-    plt.tight_layout()
-    plt.savefig("error_vs_angle_hist2d_norm.png", dpi=300, bbox_inches='tight')
-    plt.close()
+    e = err[:, 2]
+    zoom = e < 0.2
     
+    fig, ax = plt.subplots(2, 2, figsize=(12, 9.8), sharex=True)
+    bins = 90
+    H, xedges, yedges = np.histogram2d(alpha, e, bins=bins, range=[[0, 90], [e.min(), e.max()]])
+    norm = mpl.colors.Normalize(vmin=0)
+    label = 'Number of images'
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax[0, 0].pcolormesh(xedges, yedges, np.ma.masked_invalid(H).T, cmap=cm, norm=norm, shading="flat", rasterized=True)
+    cbar = fig.colorbar(mesh, ax=ax[0, 0], pad=0.02, fraction=0.05)
+    cbar.set_label(label, labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax[0, 0].set_ylabel(r"Error on coreshell index prediction $\left| \hat{y} - y \right|$")
+    ax[0, 0].set_xlim(0, 90)
+    ax[0, 0].xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax[0, 0], x=False)
+    
+    col_max = H.max(axis=1, keepdims=True)
+    H = np.divide(H, col_max, out=np.full_like(H, np.nan), where=col_max > 0)
+    norm = mpl.colors.Normalize(vmin=0, vmax=1)
+    label = 'Normalized density per column'
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax[1, 0].pcolormesh(xedges, yedges, np.ma.masked_invalid(H).T, cmap=cm, norm=norm, shading="flat", rasterized=True)
+    cbar = fig.colorbar(mesh, ax=ax[1, 0], pad=0.02, fraction=0.05)
+    cbar.set_label(label, labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax[1, 0].set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax[1, 0].set_ylabel(r"Error on coreshell index prediction $\left| \hat{y} - y \right|$")
+    ax[1, 0].set_xlim(0, 90)
+    ax[1, 0].xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax[1, 0], x=False)
+    
+    bins = 45
+    alpha = alpha[zoom]
+    e = e[zoom]
+    H, xedges, yedges = np.histogram2d(alpha, e, bins=bins, range=[[0, 90], [e.min(), e.max()]])
+    norm = mpl.colors.Normalize(vmin=0)
+    label = 'Number of images'
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax[0, 1].pcolormesh(xedges, yedges, np.ma.masked_invalid(H).T, cmap=cm, norm=norm, shading="flat", rasterized=True)
+    cbar = fig.colorbar(mesh, ax=ax[0, 1], pad=0.02, fraction=0.05)
+    cbar.set_label(label, labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax[0, 1].set_xlim(0, 90)
+    ax[0, 1].xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax[0, 1], x=False)
+        
+    col_max = H.max(axis=1, keepdims=True)
+    H = np.divide(H, col_max, out=np.full_like(H, np.nan), where=col_max > 0)
+    norm = mpl.colors.Normalize(vmin=0, vmax=1)
+    label = 'Normalized density per column'
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax[1, 1].pcolormesh(xedges, yedges, np.ma.masked_invalid(H).T, cmap=cm, norm=norm, shading="flat", rasterized=True)
+    cbar = fig.colorbar(mesh, ax=ax[1, 1], pad=0.02, fraction=0.05)
+    cbar.set_label(label, labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax[1, 1].set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax[1, 1].set_xlim(0, 90)
+    ax[1, 1].xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax[1, 1], x=False)
+        
+    plt.savefig("error_vs_angle_hist2d.png")
+    plt.close()
 
+        
 def plot_mean_error_vs_angle_hist(alpha, err):
-    bins = np.arange(0, 100, 10)
-    bin_idx = np.digitize(alpha, bins) - 1
-    centers = 0.5 * (bins[:-1] + bins[1:])
-    mean_err = np.full(len(centers), np.nan)
-    std_err = np.full(len(centers), np.nan)
-    counts = np.zeros(len(centers), dtype=int)
-    for i_bin in range(len(centers)):
-        e = err[bin_idx == i_bin, 2]
-        counts[i_bin] = len(e)
-        if len(e):
-            mean_err[i_bin] = e.mean()
-            std_err[i_bin] = e.std() / np.sqrt(len(e))  # erreur standard sur la moyenne
+    width = 10
+    edges = np.arange(0, 90 + width, width)
+    e = err[:, 2]
+    mean_err, _, _ = binned_statistic(alpha, e, statistic='mean', bins=edges)
+    std, _, _ = binned_statistic(alpha, e, statistic='std', bins=edges)
+    counts, _, _ = binned_statistic(alpha, e, statistic='count', bins=edges)
+    counts = counts.astype(int)
+    sem = np.divide(std, np.sqrt(counts), out=np.full(len(counts), np.nan), where=counts > 0)
     
-    i_best = np.nanargmin(mean_err)  # index of the bin with the lowest mean error
-    colors = ["#4C72B0"] * len(centers)
-    colors[i_best] = "#D62728" 
-    fig, ax = plt.subplots(figsize=(8, 6))
-    ax.set_axisbelow(True)
-    ax.grid(alpha=0.25, ls='-', lw=0.5, axis='y')
-    bars = ax.bar(centers, mean_err, width=10, edgecolor="white", color=colors, yerr=std_err, lw=1, capsize=3, ecolor="k")
+    i_best = np.nanargmin(mean_err)
+    colors = [BLUE] * len(mean_err)
+    #colors[i_best] = RED
+    ymax = 1.25 * np.nanmax(mean_err + sem)
     
-    # --- Valeur de la moyenne affichée dans chaque barre ---
-    for rect, m, c in zip(bars, mean_err, counts):
+    fig, ax = plt.subplots(figsize=FIG_RECT)
+    bars = ax.bar(edges[:-1], mean_err, width=width, align="edge", color=colors, edgecolor="white", lw=0.6, yerr=sem, capsize=3, ecolor="0.15", error_kw=dict(lw=1))
+    ax.set_ylim(0, ymax)
+    for rect, m, s , n in zip(bars, mean_err, sem, counts):
         if np.isnan(m):
-            continue  # bac vide
-        height = rect.get_height()
-        ax.text(rect.get_x() + rect.get_width() / 2, height / 2, f"{m:.3f}\n(n={c})", ha='center', va='center', fontsize=7, color='white', fontweight='bold')
-    # --------------------------------------------------------
-    
-    ax.set_xticks(bins)
-    ax.set_xlabel('Angle between COM axis and z-axis (degrees)', fontsize=13)
-    ax.set_ylabel(r'Mean absolute error on coreshell index $\left| \hat{y} - y \right|$', fontsize=13)
-    ax.spines['top'].set_visible(False)
-    ax.spines['right'].set_visible(False)
-    ax.legend(handles=[Patch(color="#4C72B0", label="Angle interval (10°)"), Patch(color="#D62728", label="Minimum mean error")], frameon=False, loc='upper right')
-    plt.tight_layout()
-    plt.savefig("mean_error_vs_angle.png", dpi=300, bbox_inches='tight')
+            continue
+        txt = f"{m:.3f}\n\n{n}\n data"
+        x = rect.get_x() + rect.get_width() / 2
+        if m >= 0.18 * ymax:
+            ax.text(x, m / 2, txt, ha='center', va='center', fontsize=10, color='white', fontweight='bold')
+        else:
+            ax.text(x, m + 0.01 * ymax, txt, ha='center', va='bottom', fontsize=10, color='0.2')
+    ax.set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax.set_ylabel(r"Mean absolute error on core-shell index $\left| \hat{y} - y \right|$")
+    ax.set_xlim(0, 90)
+    ax.xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax, x=False)
+    #ax.legend(handles=[Patch(color=BLUE, label=f"Angle interval ({width}°)"),
+    #                   Patch(color=RED, label="Minimum mean error")], loc='upper right')
+    plt.savefig("mean_error_vs_angle.png")
     plt.close()
 
 
+def plot_mean_error_vs_angle_hist2(alpha, err):
+    width = 10
+    edges = np.arange(0, 90 + width, width)
+    e = err[:, 2]
+    mean_err, _, _ = binned_statistic(alpha, e, statistic='mean', bins=edges)
+    std, _, _ = binned_statistic(alpha, e, statistic='std', bins=edges)
+    counts, _, _ = binned_statistic(alpha, e, statistic='count', bins=edges)
+    counts = counts.astype(int)
+    sem = np.divide(std, np.sqrt(counts), out=np.full(len(counts), np.nan), where=counts > 0)
 
+    colors = [BLUE] * len(mean_err)
+    ymax = 1.35 * np.nanmax(mean_err + sem)
+
+    fig, ax = plt.subplots(figsize=FIG_RECT)
+    bars = ax.bar(edges[:-1], mean_err, width=width, align="edge", color=colors, edgecolor="white",
+                  lw=0.6, yerr=sem, capsize=3, ecolor="0.15", error_kw=dict(lw=1))
+    ax.set_ylim(0, ymax)
+
+    for rect, m, s, n in zip(bars, mean_err, sem, counts):
+        if np.isnan(m):
+            continue
+        x = rect.get_x() + rect.get_width() / 2
+        top = m + (0 if np.isnan(s) else s)
+
+        # Mean value (horizontal), just above the error bar
+        ax.text(x, top + 0.015 * ymax, f"{m:.3f}", ha='center', va='bottom',
+                fontsize=10, color='0.2', fontweight='bold')
+
+        # Number of data points (vertical)
+        txt = f"n = {n}"
+        if m >= 0.25 * ymax:   # tall bar: inside, at the base
+            ax.text(x, 0.02 * ymax, txt, ha='center', va='bottom', rotation=90,
+                    fontsize=9, color='white', fontweight='bold')
+        else:                  # short bar: above the mean value
+            ax.text(x, top + 0.075 * ymax, txt, ha='center', va='bottom', rotation=90,
+                    fontsize=9, color='0.2')
+
+    ax.set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax.set_ylabel(r"Mean absolute error on core-shell index $\left| \hat{y} - y \right|$")
+    ax.set_xlim(0, 90)
+    ax.xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax, x=False)
+    plt.savefig("mean_error_vs_angle2.png")
+    plt.close()
+
+
+def error_map_angle_vs_cs(alpha, y_true, err):
+    n_alpha = 18
+    n_cs = 20
+    min_count = 5
+    e = err[:, 2]
+    cs = y_true[:, 2]
+    xbins = np.linspace(0, 90, n_alpha + 1)
+    ybins = np.linspace(cs.min(), cs.max(), n_cs + 1)
+    
+    mean_err, _, _, _ = binned_statistic_2d(alpha, cs, e, statistic='mean', bins=[xbins, ybins])
+    counts, _, _, _ = binned_statistic_2d(alpha, cs, e, statistic='count', bins=[xbins, ybins])
+    mean_err = np.where(counts >= min_count, mean_err, np.nan)
+    
+    fig, ax = plt.subplots(figsize=FIG_RECT)
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax.pcolormesh(xbins, ybins, np.ma.masked_invalid(mean_err).T, cmap=cm, shading="flat", rasterized=True)
+    cbar = fig.colorbar(mesh, ax=ax, pad=0.02, fraction=0.05)
+    cbar.set_label(r"Mean error on core-shell index prediction $\left| \hat{y} - y \right|$", labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    ax.set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax.set_ylabel("True core-shell index")
+    ax.set_xlim(0, 90)
+    ax.xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax, x=False)
+    plt.savefig("error_map_angle_vs_cs.png")
+    plt.close()
+
+
+def coreshell_predictions_small_vs_large(y_true, y_pred, alpha, small=10, large=95):
+    x = y_true[:, 2]
+    y = y_pred[:, 2]
+    e = np.abs(y - x)
+    lo = min(x.min(), y.min())
+    hi = max(x.max(), y.max())
+    pad = 0.02 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+    m_small = alpha < small
+    m_large = alpha > large
+    fig, axes = plt.subplots(1, 2, figsize=FIG_WIDE, sharex=True, sharey=True)
+    groups = [(BLUE, m_small, f"Angle < {small}°"),
+              (ORANGE, m_large, rf"Angle > {large}°")]
+    for ax, (color, m, name) in zip(axes, groups):
+        ax.plot([lo, hi], [lo, hi], c=RED, ls='--', lw=1.2, zorder=1)
+        ax.scatter(x, y, c="0.85", s=3, edgecolor='none', rasterized=True, zorder=2)
+        ax.scatter(x[m], y[m], c=color, s=4, edgecolor='white', linewidth=0.3, zorder=3,
+                   label=f"{name} (n={m.sum()})")
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect('equal', adjustable='box')
+        add_minor_ticks(ax)
+        ax.set_xlabel('True core-shell index')
+        ax.text(0.05, 0.9, f"{name} (n={m.sum()})", transform=ax.transAxes, fontsize=10, color=color, fontweight='bold', va='top', ha='left')
+        #ax.legend(loc='upper left')
+    axes[0].set_ylabel('Predicted core-shell index')
+    plt.savefig("predictions_coreshell_small_vs_large.png")
+    plt.close()
+    
+    
+def coreshell_predictions_vs_angle(y_true, y_pred, alpha, err):
+    x = y_true[:, 2]
+    y = y_pred[:, 2]
+    #e = np.abs(y - x)
+    small = 10
+    large = 89
+    lo = min(x.min(), y.min())
+    hi = max(x.max(), y.max())
+    pad = 0.02 * (hi - lo)
+    lo, hi = lo - pad, hi + pad
+    m_small = alpha < small
+    m_large = alpha > large
+    
+    fig = plt.figure(figsize=(15.5, 4.8))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.2])
+    ax_a = fig.add_subplot(gs[0])
+    ax_b = fig.add_subplot(gs[1], sharex=ax_a, sharey=ax_a)
+    ax_c = fig.add_subplot(gs[2])
+    
+    groups = [(ax_a, BLUE, m_small, f"Angle < {small}°"),
+              (ax_b, ORANGE, m_large, rf"Angle > {large}°")]
+    for ax, color, m, name in groups:
+        ax.plot([lo, hi], [lo, hi], c=RED, ls='--', lw=1.2, zorder=1)
+        ax.scatter(x, y, c="0.85", s=3, edgecolor='none', rasterized=True, zorder=2)
+        ax.scatter(x[m], y[m], c=color, s=4, edgecolor='white', linewidth=0.3, zorder=3,
+                   label=f"{name} (n={m.sum()})")
+        ax.set_xlim(lo, hi)
+        ax.set_ylim(lo, hi)
+        ax.set_aspect('equal', adjustable='box')
+        add_minor_ticks(ax)
+        ax.set_xlabel('True core-shell index')
+        ax.text(0.05, 0.9, f"{name} (n={m.sum()})", transform=ax.transAxes, fontsize=15, color=color, fontweight='bold', va='top', ha='left', bbox=dict(boxstyle='round,pad=0.25', fc='white', ec='none', alpha=0.85), zorder=5)
+        #ax.legend(loc='upper left')
+    ax_a.set_ylabel('Predicted core-shell index')
+    ax_b.tick_params(labelleft=False)
+    
+    n_alpha = 18
+    n_cs = 20
+    min_count = 5
+    e = err[:, 2]
+    #cs = y_true[:, 2]
+    xbins = np.linspace(0, 90, n_alpha + 1)
+    ybins = np.linspace(x.min(), x.max(), n_cs + 1)
+    
+    mean_err, _, _, _ = binned_statistic_2d(alpha, x, e, statistic='mean', bins=[xbins, ybins])
+    counts, _, _, _ = binned_statistic_2d(alpha, x, e, statistic='count', bins=[xbins, ybins])
+    mean_err = np.where(counts >= min_count, mean_err, np.nan)
+    
+    #fig, ax = plt.subplots(figsize=FIG_RECT)
+    cm = mpl.colormaps['viridis'].copy()
+    cm.set_bad(color="#f2f2f2")
+    mesh = ax_c.pcolormesh(xbins, ybins, np.ma.masked_invalid(mean_err).T, cmap=cm, shading="flat", rasterized=True)
+    ax_c.set_xlim(0, 90)
+    ax_c.set_ylim(ybins[0], ybins[-1])
+    ax_c.set_box_aspect(1)
+    ax_c.xaxis.set_major_locator(MultipleLocator(10))
+    add_minor_ticks(ax_c, x=False)
+    ax_c.set_xlabel("Angle between COM axis and z-axis (degrees)")
+    ax_c.set_ylabel("True core-shell index")
+    cbar = fig.colorbar(mesh, ax=ax_c, pad=0.03, fraction=0.046, shrink=0.8)
+    cbar.set_label(r"Mean error $\left| \hat{y} - y \right|$", labelpad=8)
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+
+    
+    plt.savefig("predictions_coreshell_vs_angle.png")
+    plt.close()
+    
+
+
+    
 ###############
 ### PROGRAM ###
 ###############
@@ -248,12 +525,18 @@ def main():
     y_pred = pickle.load(open(f"{DIR_NAME}/predictions.pkl", "rb"))
     y_true = y[test_idx]
     err = np.abs(y_pred - y_true)
+    
     cs_vs_angle(angle_data['angle'], y_true, err)
     error_vs_angle_hist2d(angle_data['angle'], err)
-    error_vs_angle_hist2d_normalized(angle_data['angle'], err)
     plot_mean_error_vs_angle_hist(angle_data['angle'], err)
+    error_map_angle_vs_cs(angle_data['angle'], y_true, err)
+    coreshell_predictions_small_vs_large(y_true, y_pred, angle_data['angle'], small=10, large=89)
+    coreshell_predictions_vs_angle(y_true, y_pred, angle_data['angle'], err)
 
-
-
+    plot_mean_error_vs_angle_hist2(angle_data['angle'], err)
+    
+    
 if __name__ == "__main__":
     main()
+    
+    

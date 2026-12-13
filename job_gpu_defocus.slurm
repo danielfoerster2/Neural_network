@@ -25,7 +25,9 @@ echo "job ${SLURM_JOB_ID} on $(hostname), started $(date)"
 # --- the work -----------------------------------------------------------------
 # Everything read here must already be on Jean Zay: compute nodes have no internet.
 
-python3 defocus_analysis_v2.py
+python3 defocus_analysis.py
 rc=$?
 
 echo "finished $(date) with exit code ${rc}"
+
+# ~7h to predict

@@ -2,5 +2,4 @@
 *.npy
 __pycache__/
 venv-tf/
-resnet50_adamw/
 resnet50_muon/

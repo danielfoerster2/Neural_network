@@ -25,7 +25,7 @@ ops = tf.keras.ops
 
 @tf.keras.utils.register_keras_serializable(package="Neural_network")
 class Muon(tf.keras.optimizers.Optimizer):
-    def __init__(self, learning_rate=0.001, weight_decay=0.004, momentum=0.95, nesterov=True, ns_steps=5, rms_rate=0.2,
+    def __init__(self, learning_rate=0.001, weight_decay=0.05, momentum=0.95, nesterov=True, ns_steps=5, rms_rate=0.2,
                  beta_1=0.9, beta_2=0.999, epsilon=1e-7, exclude_layers=(), name="muon", **kwargs):
         super().__init__(learning_rate=learning_rate, weight_decay=weight_decay, name=name, **kwargs)
         self.momentum = momentum
