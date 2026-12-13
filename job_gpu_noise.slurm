@@ -29,3 +29,5 @@ python3 defocus_noise.py
 rc=$?
 
 echo "finished $(date) with exit code ${rc}"
+
+# ~7h to predict

@@ -154,12 +154,13 @@ def main():
     learning_rate = 1e-4 if PRETRAINED else 1e-3
     if OPTIMIZER == "muon":
         optimizer = Muon(learning_rate=learning_rate, exclude_layers=["conv1_conv", model.layers[-1].name]) # stem convolution and output layer on AdamW
+        
         n_muon = sum(math.prod(v.shape) for v in model.trainable_variables if optimizer.uses_muon(v))
         print(f"Muon update for {n_muon} of {sum(math.prod(v.shape) for v in model.trainable_variables)} trainable weights, AdamW for the others")
     else:
         optimizer = tf.keras.optimizers.AdamW(learning_rate=learning_rate)
-
-    model.compile(optimizer=optimizer, loss='mse')
+    optimizer.exclude_from_weight_decay(var_names=["bias", "gamma", "beta"]) # stem convolution and output layer on AdamW
+    model.compile(optimizer=optimizer, loss='mse') # ajouter regularisation L1 ou L2
     model.optimizer.build(model.trainable_variables) # built before BackupAndRestore reloads the backup, so the optimizer state is reloaded too (Keras 3.0 builds it later)
     model.fit(training_gen, validation_data=validation_gen, epochs=EPOCHS, initial_epoch=initial_epoch, callbacks=callbacks, verbose=2)
     model.load_weights(output("checkpoint.keras")) # best epoch over all jobs (EarlyStopping only sees the epochs of this job)

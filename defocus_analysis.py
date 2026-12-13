@@ -7,11 +7,12 @@ import time
 
 import numpy as np
 import tensorflow as tf
+import matplotlib as mpl
 import matplotlib.pyplot as plt
 
 from sklearn.model_selection import train_test_split
-#from scipy.stats import binned_statistic_2d
 from matplotlib.lines import Line2D
+from matplotlib.ticker          import MultipleLocator, AutoMinorLocator, MaxNLocator
 
 
 ##################
@@ -26,7 +27,6 @@ PARAMETERS = ["n_atoms", "composition", "coreshell_index"]
 FIELDS = ["id_sim"] + PARAMETERS
 CHUNK = 100000
 DIR_NAME = "resnet50_muon"
-
 
 tf.keras.mixed_precision.set_global_policy("mixed_float16") # float16 on the V100 tensor cores, weights kept in float32
 
@@ -81,11 +81,83 @@ class Denormalize(tf.keras.layers.Layer):
 
 
 
+#############
+### STYLE ###
+#############
+
+FIG_RECT = (6.0, 4.6)
+FIG_WIDE = (10.5, 4.4)
+FIG_SQUARE = (4.6, 4.6)
+BLUE = "#4C72B0"
+ORANGE = "#DD8452"
+RED = "#C44E52"
+DARK_BLUE = "#2E5A87"
+
+mpl.rcParams.update({
+    # Fonts
+    "font.family": "sans-serif",
+    "font.sans-serif": ["Arial", "Liberation Sans", "Helvetica", "Nimbus Sans", "DejaVu Sans"],
+    "mathtext.fontset": "custom",
+    "mathtext.rm": "sans",
+    "mathtext.it": "sans:italic",
+    "mathtext.bf": "sans:bold",
+    "mathtext.cal": "sans",
+    #"axes.labelsize": 12,
+    "axes.labelsize": 15,
+    #"xtick.labelsize": 10,
+    #"ytick.labelsize": 10,
+    "xtick.labelsize": 12,
+    "ytick.labelsize": 12,
+    "legend.fontsize": 10,
+    # Frame and ticks
+    "axes.linewidth": 0.7,
+    "axes.edgecolor": "0.2",
+    "axes.labelpad": 4,
+    "xtick.direction": "out",
+    "ytick.direction": "out",
+    "xtick.major.size": 4,
+    "ytick.major.size": 4,
+    "xtick.major.width": 0.7,
+    "ytick.major.width": 0.7,
+    "xtick.minor.size": 2,
+    "ytick.minor.size": 2,
+    "xtick.minor.width": 0.5,
+    "ytick.minor.width": 0.5,
+    # Legend
+    "legend.frameon": True,
+    "legend.framealpha": 0.9,
+    "legend.edgecolor": "0.8",
+    "legend.fancybox": False,
+    # Lines
+    "lines.linewidth": 1.5,
+    # Output
+    "figure.constrained_layout.use": True,
+    "savefig.dpi": 600,
+    "savefig.bbox": "tight",
+    "savefig.pad_inches": 0.05,
+    "pdf.fonttype": 42,
+    "ps.fonttype": 42
+})
+
+def add_minor_ticks(ax, x=True, y=True):
+    if x:
+        ax.xaxis.set_minor_locator(AutoMinorLocator(2))
+    if y:
+        ax.yaxis.set_minor_locator(AutoMinorLocator(2))
+
+def dot_handle(color, label):
+    """ Opaque legend marker (the scatter itself is semi-transparent) """
+    return Line2D([], [], marker='o', ls="none", ms=5, mfc=color, mec="none", label=label)
+
+
+
 ############
 ### PLOT ###
 ############
 
 def error_vs_defocus_c3(defocus, c3, err):
+    defocus = np.round(defocus, 3)
+    c3 = np.round(c3, 3)
     c3_raw, ci = np.unique(c3, return_inverse=True)
     df_vals, di = np.unique(defocus, return_inverse=True)
     c3_vals = c3_raw * 1e-3
@@ -107,8 +179,10 @@ def error_vs_defocus_c3(defocus, c3, err):
     hc = 1.2398419843320026
     e0 = 510.99895069
     wavelength = hc / np.sqrt(ht * (2.0 * e0 + ht))
-    df_scherzer = -1.2 * np.sqrt(abs(c3_vals * 1e3 * wavelength))
-    df_scherzer_best = -1.2 * np.sqrt(abs(c3_best * 1e3 * wavelength))
+    offset = 0.5 * 15.0 # nm, moitié de box_hrtem(3)
+    df_scherzer = -1.2 * np.sqrt(abs(c3_vals * 1e3 * wavelength)) - offset
+    #df_scherzer = -1.2 * np.sqrt(abs(c3_vals * 1e3 * wavelength))
+    df_scherzer_best = -1.2 * np.sqrt(abs(c3_best * 1e3 * wavelength)) - offset
     tol = np.median(np.diff(df_vals))
     near = np.abs(df_best - df_scherzer_best) <= tol
 
@@ -116,12 +190,14 @@ def error_vs_defocus_c3(defocus, c3, err):
     dy = np.median(np.diff(df_vals))
     extent = [c3_vals[0] - dx / 2, c3_vals[-1] + dx / 2, df_vals[0] - dy / 2, df_vals[-1] + dy / 2]
 
-    fig, ax = plt.subplots(figsize=(7, 5.5), constrained_layout=True)
-    mesh = ax.imshow(grid.T, cmap="viridis", aspect="auto", origin="lower", extent=extent, interpolation="nearest")
+    fig, ax = plt.subplots(figsize=(7, 5.5))
+    mesh = ax.imshow(grid.T, cmap="viridis", aspect="auto", origin="lower", extent=extent, interpolation="nearest", rasterized=True)
     ax.plot(c3_vals, df_scherzer, color="black", lw=1.8, ls=(0, (6, 3)), zorder=4)
     ax.scatter(c3_best[~near], df_best[~near], s=28, marker="o", facecolors="white", edgecolor="black", lw=0.6, zorder=5, alpha=0.85)
     ax.scatter(c3_best[near], df_best[near], s=70, marker="D", facecolors="#ff2d95", edgecolor="black", lw=0.8, zorder=6)
-    ax.grid(alpha=0.3, c="k", zorder=5)
+    #ax.grid(alpha=0.3, c="k", zorder=5)
+    ax.axvline(5, color="lightgray", lw=1.2, ls='-', zorder=4)
+    ax.axvline(20, color="lightgray", lw=1.2, ls='-', zorder=4)
     ax.set_xlabel("Spherical aberration (µm)")
     ax.set_ylabel("Defocus (nm)")
     ax.set_xlim(extent[0], extent[1])
@@ -133,8 +209,12 @@ def error_vs_defocus_c3(defocus, c3, err):
         Line2D([], [], color="black", lw=1.8, ls=(0, (6, 3)), label="Scherzer defocus")
     ]
     ax.legend(handles=handles, loc="upper right", framealpha=0.95, edgecolor="lightgray")
-    fig.colorbar(mesh, ax=ax, pad=0.02, label=r"Mean error on core-shell index prediction $\left| \hat{y} - y \right|$")
-    plt.savefig("error_vs_defocus_c3.png", dpi=300)
+    cbar = fig.colorbar(mesh, ax=ax, pad=0.02, fraction=0.05)
+    cbar.set_label(r"Mean error on core-shell index prediction $\left| \hat{y} - y \right|$")
+    cbar.ax.tick_params(direction='out', length=3, width=0.7)
+    cbar.outline.set_linewidth(0.7)
+    #fig.colorbar(mesh, ax=ax, pad=0.02, label=r"Mean error on core-shell index prediction $\left| \hat{y} - y \right|$")
+    plt.savefig("error_vs_defocus_c3.png")
     plt.close()
 
 
